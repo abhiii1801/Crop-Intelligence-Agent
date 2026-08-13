@@ -1,0 +1,251 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+:root {
+  --paper: #F8F7F3;
+  --ink: #1E2420;
+  --mist: #E3E0D6;
+  --moss: #3B5D46;
+  --moss-light: rgba(59, 93, 70, 0.08);
+  --clay: #B5652F;
+  --signal-red: #A23B3B;
+  
+  --font-display: 'Inter Tight', sans-serif;
+  --font-body: 'Inter', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background-color: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+  line-height: 1.5;
+}
+
+h1, h2, h3, h4 {
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+/* App Centered Container Layout */
+.app-container {
+  display: flex;
+  min-height: 100vh;
+  background-color: var(--paper);
+}
+
+.left-rail {
+  width: 250px;
+  min-width: 250px;
+  border-right: 1px solid var(--mist);
+  padding: 2rem 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 2rem;
+  background: #F4F3ED;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  z-index: 10;
+}
+
+.main-content {
+  flex: 1;
+  padding: 2.5rem 3.5rem;
+  max-width: 1350px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+/* 12-Column Grid Utility */
+.grid-12 {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap: 1.5rem;
+}
+
+/* Card Styling */
+.card {
+  border: 1px solid var(--mist);
+  border-radius: 8px;
+  padding: 1.5rem;
+  background-color: #FAF9F5;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.card:hover {
+  box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+}
+
+.card-dense {
+  padding: 1rem;
+}
+
+/* Typography Utilities */
+.text-mono {
+  font-family: var(--font-mono);
+}
+
+.text-subtle {
+  opacity: 0.7;
+  font-size: 0.875rem;
+}
+
+.text-display {
+  font-family: var(--font-display);
+  font-size: 26px;
+  color: var(--ink);
+}
+
+.text-metric {
+  font-family: var(--font-mono);
+  font-size: 1.6rem;
+  font-weight: 600;
+}
+
+/* Row of Ticks Pattern */
+.tick-row-container {
+  height: 12px;
+  width: 100%;
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin-top: 0.5rem;
+}
+
+.tick-row-bg {
+  position: absolute;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background: repeating-linear-gradient(90deg, var(--mist), var(--mist) 1.5px, transparent 1.5px, transparent 4px);
+  z-index: 1;
+}
+
+.tick-row-fill {
+  position: absolute;
+  top: 0; left: 0; bottom: 0;
+  background: repeating-linear-gradient(90deg, var(--moss), var(--moss) 1.5px, transparent 1.5px, transparent 4px);
+  z-index: 2;
+  transition: width 0.3s ease-in-out;
+}
+
+.tick-row-fill.risk-clay {
+  background: repeating-linear-gradient(90deg, var(--clay), var(--clay) 1.5px, transparent 1.5px, transparent 4px);
+}
+
+.tick-row-fill.risk-red {
+  background: repeating-linear-gradient(90deg, var(--signal-red), var(--signal-red) 1.5px, transparent 1.5px, transparent 4px);
+}
+
+/* Hairline Divider */
+hr {
+  border: none;
+  border-top: 1px solid var(--mist);
+  margin: 1.25rem 0;
+}
+
+/* Interactive Focus */
+*:focus-visible {
+  outline: 2px solid var(--moss);
+  outline-offset: 2px;
+}
+
+a {
+  color: var(--moss);
+  text-decoration: none;
+}
+a:hover {
+  text-decoration: underline;
+}
+
+/* Tables */
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th, td {
+  text-align: left;
+  padding: 0.85rem 0.5rem;
+  border-bottom: 1px solid var(--mist);
+}
+
+th {
+  font-weight: 600;
+  color: var(--ink);
+  opacity: 0.6;
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+/* Form Elements */
+input, select {
+  border: 1px solid var(--mist);
+  background: #FAF9F5;
+  padding: 0.6rem 0.85rem;
+  border-radius: 6px;
+  font-family: var(--font-body);
+  color: var(--ink);
+  font-size: 0.95rem;
+}
+
+input:focus, select:focus {
+  border-color: var(--moss);
+  outline: none;
+}
+
+button {
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--mist);
+  padding: 0.6rem 1.1rem;
+  border-radius: 6px;
+  font-family: var(--font-body);
+  font-size: 0.9rem;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  transition: all 0.15s ease;
+}
+
+button.primary {
+  background: var(--moss);
+  color: var(--paper);
+  border-color: var(--moss);
+}
+
+button:hover {
+  opacity: 0.92;
+  transform: translateY(-1px);
+}
+
+/* Markdown Content Styling */
+.markdown-content p {
+  margin-bottom: 0.75rem;
+}
+.markdown-content strong {
+  font-weight: 600;
+  color: var(--moss);
+}
+.markdown-content ul, .markdown-content ol {
+  margin-left: 1.5rem;
+  margin-bottom: 0.75rem;
+}
+.markdown-content h1, .markdown-content h2, .markdown-content h3 {
+  margin-top: 1.25rem;
+  margin-bottom: 0.5rem;
+  font-family: var(--font-display);
+}
+.markdown-content h3 {
+  font-size: 1.1rem;
+}

@@ -1,0 +1,37 @@
+[
+  {
+    "case_id": "WATER_001",
+    "query": "Perform root cause analysis on field F001 to determine why performance dropped.",
+    "field_id": "F001",
+    "expected_cause": "water_stress",
+    "expected_tools": ["analyze_root_cause", "get_field_health_score"]
+  },
+  {
+    "case_id": "NUTRIENT_002",
+    "query": "Investigate soil nitrogen and fertilizer response for field F002.",
+    "field_id": "F002",
+    "expected_cause": "nutrient_deficiency",
+    "expected_tools": ["get_soil_data", "simulate_fertilizer_scenario"]
+  },
+  {
+    "case_id": "SIMULATION_003",
+    "query": "What happens to field F001 yield if rainfall decreases by 20%?",
+    "field_id": "F001",
+    "expected_cause": "rainfall_reduction",
+    "expected_tools": ["simulate_rainfall_scenario"]
+  },
+  {
+    "case_id": "EXPLAINABILITY_004",
+    "query": "Explain the yield prediction and feature importance for field F003.",
+    "field_id": "F003",
+    "expected_cause": "ml_yield_prediction",
+    "expected_tools": ["explain_prediction", "predict_yield"]
+  },
+  {
+    "case_id": "COMPARISON_005",
+    "query": "Compare soil moisture between field F001 and F002 over November 2024.",
+    "field_id": "F001",
+    "expected_cause": "comparative_telemetry",
+    "expected_tools": ["compare_fields"]
+  }
+]
