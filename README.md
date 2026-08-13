@@ -1,94 +1,314 @@
 # Crop Intelligence Agent 🌾
 
-The **Crop Intelligence Agent** is an autonomous AI system designed to act as a virtual agronomist. It combines relational database querying, machine learning yield predictions, and Retrieval-Augmented Generation (RAG) over agricultural research documents into a single, cohesive LangChain agent. 
-
-This repository includes a **FastAPI backend** wrapping the agent, and a **Vite + React frontend** providing a premium, interactive dashboard to interface with the agent and visualize agricultural data.
+Crop Intelligence Agent is an autonomous agricultural intelligence platform that combines Agentic AI, MCP, machine learning, and RAG to investigate crop performance, identify potential causes of field stress, predict yield, and generate evidence-backed recommendations.
 
 ---
 
-## 🌟 The Web Interface
+## ⚡ Key Features
 
-The frontend is built with React and strict vanilla CSS, following a high-discipline, minimalist design system featuring custom typography and dynamic "Row of Ticks" visual motifs.
+* **Autonomous Agricultural Investigation**: Uses LangGraph and OpenRouter to plan investigations, select MCP tools, analyze returned evidence, and generate final reports.
+* **Multi-MCP Architecture**: Separates agricultural data, analytics, research, recommendations, and visualization into specialized MCP servers.
+* **Root-Cause Analysis**: Evaluates water stress, heat stress, nutrient deficiency, pathogen/disease, and irrigation failure using structured field evidence.
+* **Yield Prediction**: Uses a Scikit-Learn Random Forest model to predict upcoming crop yield and explain important contributing features.
+* **Field Health & Risk Scoring**: Combines yield, soil, water, crop-health, and weather signals into an overall field health assessment.
+* **Anomaly Detection**: Detects unusual changes in agricultural time-series data using IQR-based analysis.
+* **Agricultural RAG**: Searches agricultural research using Sentence Transformers and PostgreSQL + pgvector.
+* **What-If Simulation**: Simulates rainfall, irrigation, and fertilizer changes to estimate their impact on field outcomes.
+* **Real-Time Agent Trace**: Streams agent states and MCP tool execution to the frontend for transparent investigation tracking.
+* **Interactive Analytics Dashboard**: Provides field exploration, historical trends, predictions, risk indicators, charts, and agent-driven analysis.
 
-### 1. The Global Dashboard
-A dense overview of all fields, categorized by risk status.
-> *(Insert Dashboard Screenshot Here)*
-- **Overview Sparklines**: Dynamic metric visualization representing crop yield risk.
-- **Risk Assessment**: Quick triage of Healthy, At-Risk, and Critical fields.
+---
+
+## 🖥️ Screen Gallery
+
+### 1. Global Dashboard
+
+Overview of field health, risk distribution, crop performance, and key agricultural metrics.
+
+![Dashboard](assets/dashboard.png)
 
 ### 2. Field Explorer
-Deep dive into specific fields using monospaced data cards.
-> *(Insert Field Explorer Screenshot Here)*
-- **Yield History**: Historical trend tracking.
-- **Micro-Metrics**: Granular tracking for NDVI, Soil Moisture, and Water Stress.
-- **Agent Integration**: One-click deep-link to ask the AI Agent about specific anomalies.
 
-### 3. Agent Chat & Real-Time execution Streaming
-A distraction-free chat interface to communicate with the LangGraph agent.
-> *(Insert Agent Chat Screenshot Here)*
-- **Live Tool Streaming**: Built on Server-Sent Events (SSE). Watch the agent think and route to tools in real-time right in the UI (`✓ calling predict_yield()...`).
-- **Markdown Rendering**: Beautifully formatted reports, tables, and lists.
-- **Persistent Memory**: Chat history is synced to `localStorage`.
+Detailed field-level view containing crop information, yield history, soil measurements, crop-health indicators, irrigation, and other telemetry.
 
-### 4. Execution Trace Audit
-A developer/agronomist audit log.
-> *(Insert Execution Trace Screenshot Here)*
-- Explore the raw JSON inputs and outputs of every tool the LLM decided to fire to reach its conclusion.
+![Field Explorer](assets/field-explorer.png)
+![Field Info](assets/field-info.png)
 
----
+### 3. Agent Chat
 
-## 🛠️ The Agent Capabilities (MCP Servers)
+Interact with the agricultural agent using natural language to investigate fields, predict yield, compare fields, or run simulations.
 
-The system exposes 13 robust capabilities. The overarching LangChain Agent autonomously decides which tools to run to answer complex farming questions.
+![Agent Chat](assets/agent-chat.png)
 
-### 1. 📊 Agriculture Server
-Handles traditional relational data interfacing with a PostgreSQL database.
-- **`list_fields`**: Returns all fields belonging to a specific farmer.
-- **`get_field`**: Retrieves basic field metadata.
-- **`get_crop_history`**: Lists past crops grown, varieties, and seasons.
-- **`get_yield_history`**: Analyzes historical yields for a given field over multiple years.
-- **`get_soil_data`**: Pulls a time-series history of pH, nitrogen, phosphorus, and moisture.
-- **`get_crop_health`**: Extracts spectral metrics like NDVI and EVI from historical records.
-- **`get_irrigation_history`**: Tracks water usage and irrigation events.
-- **`get_fertilizer_history`**: Details the timeline of fertilizer applications.
-- **`get_field_snapshot`**: Returns a comprehensive unified summary of a field on a specific date.
-- **`compare_fields`**: Statistically compares the performance of two different fields.
+### 4. Agent Execution Trace
 
-### 2. 🧠 Analysis Server
-Brings advanced analytics and vector-based machine learning inference.
-- **`search_research (RAG)`**: Leverages `sentence-transformers` locally to embed user queries and uses `pgvector` to find answers from a vectorized database of agricultural research. 
-- **`predict_yield`**: Trains a Scikit-Learn `RandomForestRegressor` on the fly to predict the upcoming season's yield.
-- **`detect_anomaly`**: Evaluates the last 30 time-series observations using the Interquartile Range (IQR) method to flag significant drops or spikes.
+Real-time view of the agent's planning, MCP tool calls, returned data, validation, and final reasoning.
+
+![Execution Trace](assets/execution-trace.png)
+
+### 5. Root-Cause Analysis
+
+Shows competing agricultural hypotheses and their evidence-based confidence scores.
+
+![Root Cause Analysis](assets/root-cause.png)
+
+### 6. Yield Prediction
+
+Displays predicted yield together with model explanations and relevant agricultural features.
+
+![Yield Prediction](assets/yield-prediction.png)
 
 ---
 
-## 🚀 How to Run
+## 🔌 MCP Servers
 
-Ensure Docker is running and your virtual environment is activated (`source venv/bin/activate`).
-Ensure you have an `OPENROUTER_API_KEY` configured.
+The system uses five specialized MCP servers.
 
-### 1. Start the API Backend
-The FastAPI server will wrap the LangGraph agent and expose SSE streaming on port 8000.
+| MCP Server | Purpose | Tools |
+| :--- | :--- | :--- |
+| **Agriculture** | Structured field and crop data | `list_fields`, `get_field`, `get_crop_history`, `get_yield_history`, `get_soil_data`, `get_crop_health`, `compare_fields` |
+| **Analytics** | ML, statistics and agricultural analysis | `predict_yield`, `explain_prediction`, `detect_anomaly`, `analyze_root_cause`, `get_field_health_score` |
+| **Research** | Agricultural RAG | `search_research` |
+| **Recommendation** | Scenario analysis | `simulate_rainfall_scenario`, `simulate_irrigation_scenario`, `simulate_fertilizer_scenario` |
+| **Visualization** | Frontend chart generation | `generate_chart` |
+
+---
+
+## 🧠 How It Works
+
+A typical request such as:
+
+> **"Why did Field F001's wheat yield decrease?"**
+
+flows through the system as:
+
+```text
+User Query
+    ↓
+FastAPI
+    ↓
+LangGraph Agent
+    ↓
+OpenRouter LLM
+    ↓
+Investigation Plan
+    ↓
+MCP Client
+    ↓
+┌──────────────────────────────────────┐
+│ Agriculture MCP → field/yield data   │
+│ Analytics MCP   → statistical/ML     │
+│ Research MCP    → agricultural RAG   │
+│ Recommendation → scenario analysis   │
+└──────────────────────────────────────┘
+    ↓
+Evidence Collection
+    ↓
+Validation & Reasoning
+    ↓
+OpenRouter LLM
+    ↓
+Evidence-backed Response
+```
+
+The LLM handles planning, tool selection, reasoning, and explanation, while deterministic calculations, database queries, ML inference, RAG retrieval, and simulations are handled by the application.
+
+---
+
+## 🔬 Root-Cause Analysis
+
+The agent evaluates multiple possible causes rather than directly asking the LLM to guess.
+
+```text
+Field Data
+   ↓
+Yield / Soil / Weather / NDVI / Irrigation
+   ↓
+Hypothesis Evaluation
+   ├── Water Stress
+   ├── Heat Stress
+   ├── Nutrient Deficiency
+   ├── Pathogen / Disease
+   └── Irrigation Failure
+   ↓
+Evidence Scores
+   ↓
+Most Likely Cause + Confidence
+```
+
+---
+
+## 📈 Machine Learning & RAG
+
+### Yield Prediction
+
+The Analytics MCP trains/invokes a Scikit-Learn `RandomForestRegressor` using agricultural features such as:
+
+```text
+Soil Moisture
+NDVI
+Rainfall
+Temperature
+Nitrogen
+Historical Yield
+```
+
+### Research RAG
+
+```text
+Agricultural Documents
+        ↓
+Sentence Transformers
+        ↓
+Vector Embeddings
+        ↓
+PostgreSQL + pgvector
+        ↓
+Semantic Search
+        ↓
+Relevant Research
+        ↓
+Agent Reasoning
+```
+
+---
+
+## 🛠️ Technology Stack
+
+* **Frontend**: React, Vite, React Router, React Markdown, Recharts, Vanilla CSS
+* **Backend**: Python, FastAPI, Uvicorn
+* **Agent Orchestration**: LangChain, LangGraph, OpenRouter
+* **Agent Communication**: Model Context Protocol (MCP), FastMCP
+* **Database**: PostgreSQL, pgvector
+* **Machine Learning**: Scikit-Learn, Pandas, NumPy
+* **RAG**: Sentence Transformers, pgvector
+* **Streaming**: Server-Sent Events / real-time execution streaming
+* **Infrastructure**: Docker
+
+---
+
+## 📂 Project Structure
+
+```text
+crop-intelligence-agent/
+├── agent/
+│   ├── core.py
+│   └── root_cause/
+│       └── engine.py
+├── apps/
+│   ├── api/
+│   │   └── main.py
+│   └── frontend/
+│       ├── src/
+│       └── package.json
+├── mcp_system/
+│   ├── client/
+│   │   └── manager.py
+│   └── servers/
+│       ├── agriculture_server.py
+│       ├── analytics_server.py
+│       ├── research_server.py
+│       ├── recommendation_server.py
+│       └── visualization_server.py
+├── data/
+│   └── research_docs/
+├── evaluation/
+├── scripts/
+├── tests/
+├── docker-compose.yml
+├── pyproject.toml
+└── README.md
+```
+
+---
+
+## 🚀 Getting Started
+
+### 1. Start PostgreSQL
+
 ```bash
-# From the root directory:
+docker compose up -d
+```
+
+### 2. Create the Python environment
+
+```bash
+python -m venv venv
 source venv/bin/activate
+pip install -e .
+```
+
+### 3. Configure environment variables
+
+Create `.env`:
+
+```env
+OPENROUTER_API_KEY=your_api_key
+DATABASE_URL=your_postgresql_url
+OPENROUTER_MODEL=your_openrouter_model
+```
+
+### 4. Start the backend
+
+```bash
 PYTHONPATH=. uvicorn apps.api.main:app --port 8000 --reload
 ```
 
-### 2. Start the Frontend Application
-The Vite server will proxy API requests to the backend.
+### 5. Start the frontend
+
 ```bash
-# In a new terminal window:
 cd apps/frontend
+npm install
 npm run dev
 ```
-Navigate to **http://localhost:5173** to view the app!
+
+Open:
+
+```text
+http://localhost:5173
+```
 
 ---
 
-## 🏗️ Architecture Stack
-- **Frontend**: React, Vite, React-Router, React-Markdown.
-- **Backend API**: FastAPI, Uvicorn, Server-Sent Events (SSE).
-- **Database**: PostgreSQL 15 + `pgvector` via Docker.
-- **Machine Learning**: `scikit-learn` (Random Forests), `sentence-transformers` (Local Embeddings).
-- **Agent Orchestration**: `langchain`, `langgraph`, `langchain-openai`.
+## 💬 Example Queries
+
+```text
+Why did Field F001's yield decrease?
+
+Which fields are currently at the highest risk?
+
+Predict the next season's yield for F003.
+
+What factors are affecting F003's yield prediction?
+
+Detect anomalies in F004's NDVI.
+
+What is the most likely cause of F005's crop stress?
+
+What happens if rainfall decreases by 20% for F006?
+
+Would additional irrigation improve F007's expected yield?
+
+Compare F001, F002 and F003.
+```
+
+---
+
+## 🧪 Evaluation
+
+The project includes unit tests for MCP servers, analytical functions, root-cause scoring, and visualization generation, along with an agent evaluation benchmark covering tool selection and root-cause analysis.
+
+```bash
+pytest
+```
+
+---
+
+## 🔮 Future Scope
+
+* Satellite imagery and geospatial MCP
+* Live weather and IoT soil sensors
+* Crop disease computer vision
+* Advanced time-series forecasting
+* Human approval workflows
+* Production authentication and deployment

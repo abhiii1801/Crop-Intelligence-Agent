@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { TickRow } from '../components/TickRow';
 import { Link } from 'react-router-dom';
+import { MetricBar } from '../components/MetricBar';
+import { StatusChip } from '../components/StatusChip';
 import { Pagination } from '../components/Pagination';
 
 export default function Dashboard() {
@@ -32,39 +33,43 @@ export default function Dashboard() {
 
   return (
     <div>
+      {/* Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
         <h1 className="text-display">Fields Overview</h1>
-        <div className="text-subtle">All 100 Managed Fields</div>
+        <div className="text-subtle">All {fields.length || 100} Managed Fields</div>
       </div>
       <hr />
       
-      <div className="grid-12" style={{ marginBottom: '2.5rem' }}>
-        <div style={{ gridColumn: 'span 3', padding: '1rem 0' }}>
+      {/* 4 Stat Cards */}
+      <div className="grid-12" style={{ marginBottom: '2.25rem' }}>
+        <div className="stat-card" style={{ gridColumn: 'span 3' }}>
           <div className="text-subtle">Total Fields</div>
-          <div className="text-metric">{loading ? '--' : fields.length}</div>
+          <div className="stat-number">{loading ? '--' : fields.length}</div>
         </div>
-        <div style={{ gridColumn: 'span 3', padding: '1rem 0' }}>
+        <div className="stat-card healthy" style={{ gridColumn: 'span 3' }}>
           <div className="text-subtle">Healthy</div>
-          <div className="text-metric" style={{ color: 'var(--moss)' }}>{loading ? '--' : healthyCount}</div>
+          <div className="stat-number" style={{ color: 'var(--status-healthy-fg)' }}>{loading ? '--' : healthyCount}</div>
         </div>
-        <div style={{ gridColumn: 'span 3', padding: '1rem 0' }}>
+        <div className="stat-card risk" style={{ gridColumn: 'span 3' }}>
           <div className="text-subtle">At Risk</div>
-          <div className="text-metric" style={{ color: 'var(--clay)' }}>{loading ? '--' : atRiskCount}</div>
+          <div className="stat-number" style={{ color: 'var(--status-risk-fg)' }}>{loading ? '--' : atRiskCount}</div>
         </div>
-        <div style={{ gridColumn: 'span 3', padding: '1rem 0' }}>
+        <div className="stat-card critical" style={{ gridColumn: 'span 3' }}>
           <div className="text-subtle">Critical</div>
-          <div className="text-metric" style={{ color: 'var(--signal-red)' }}>{loading ? '--' : criticalCount}</div>
+          <div className="stat-number" style={{ color: 'var(--status-critical-fg)' }}>{loading ? '--' : criticalCount}</div>
         </div>
       </div>
 
+      {/* Directory Section Title */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-        <h2 className="text-display" style={{ fontSize: '18px' }}>Field Telemetry Directory ({fields.length} Fields)</h2>
-        <Link to="/fields" style={{ fontSize: '0.9rem', fontWeight: 500 }}>
+        <h2 className="text-display" style={{ fontSize: '1.35rem' }}>Field Telemetry Directory ({fields.length} Fields)</h2>
+        <Link to="/fields" style={{ fontSize: '0.875rem', fontWeight: 600 }}>
           View in Field Explorer →
         </Link>
       </div>
 
-      <div className="card">
+      {/* Table Card */}
+      <div className="card" style={{ padding: '1rem 1.25rem' }}>
         <table>
           <thead>
             <tr>
@@ -78,29 +83,25 @@ export default function Dashboard() {
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={6}>Loading fields...</td></tr>
+              <tr><td colSpan={6} style={{ textAlign: 'center', padding: '2rem' }}>Loading fields...</td></tr>
             ) : paginatedFields.map((f: any) => {
               const risk = f.risk || (f.statusText === 'CRITICAL' ? 'red' : f.statusText === 'AT RISK' ? 'clay' : 'healthy');
-              const statusText = f.statusText || 'HEALTHY';
-              const statusColor = risk === 'red' ? 'var(--signal-red)' : (risk === 'clay' ? 'var(--clay)' : 'var(--moss)');
+              const statusText = f.statusText || (risk === 'red' ? 'CRITICAL' : risk === 'clay' ? 'AT RISK' : 'HEALTHY');
               const yieldPercent = Math.round(f.sub_scores?.yield_performance || (risk === 'red' ? 35 : risk === 'clay' ? 62 : 88));
 
               return (
                 <tr key={f.field_id}>
                   <td className="text-mono">
-                    <Link to={`/field/${f.field_id}`}>{f.field_id}</Link>
+                    <Link to={`/field/${f.field_id}`} style={{ fontWeight: 600 }}>{f.field_id}</Link>
                   </td>
                   <td>{f.crop || 'Wheat'}</td>
-                  <td>{f.region}</td>
-                  <td className="text-mono" style={{ fontWeight: 600 }}>{f.health_score ?? '--'}/100</td>
-                  <td style={{ color: statusColor, fontSize: '0.85rem', fontWeight: 600 }}>
-                    ● {statusText}
+                  <td className="text-subtle" style={{ opacity: 0.9 }}>{f.region}</td>
+                  <td className="text-mono" style={{ fontWeight: 600, color: 'var(--ink-900)' }}>{f.health_score ?? '--'}/100</td>
+                  <td>
+                    <StatusChip status={statusText} />
                   </td>
-                  <td style={{ width: '25%' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-                      <span className="text-subtle" style={{ width: '40px' }}>yield</span>
-                      <TickRow percent={yieldPercent} risk={risk} />
-                    </div>
+                  <td style={{ width: '28%' }}>
+                    <MetricBar value={yieldPercent} status={risk} unit="%" showValue={true} />
                   </td>
                 </tr>
               );

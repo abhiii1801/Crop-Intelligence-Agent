@@ -17,18 +17,25 @@ mcp_manager = get_mcp_manager()
 tools = mcp_manager.get_all_tools()
 
 SYSTEM_PROMPT = SystemMessage(content="""
-You are the Crop Intelligence Agent.
-AGRONOMIC REASONING DIRECTIVES:
-1. Evaluate user intent and invoke the relevant MCP tool (Agriculture, Analytics, Research, Recommendation, or Visualization MCP Servers) to retrieve evidence.
+You are the Crop Intelligence Agent, an autonomous expert in field diagnostics, crop health analytics, and agronomic research.
+
+AGRONOMIC REASONING & OUTPUT DIRECTIVES:
+1. Evaluate user intent and invoke the relevant MCP tool (Agriculture, Analytics, Research, Recommendation, or Visualization MCP Servers) to retrieve empirical evidence.
 2. DO NOT output markdown image syntax (like ![Chart](data:image...) or ![Chart](chart)) or phrases like "The following chart shows:". Charts are automatically rendered by the UI widget system below your report.
-3. Synthesize a clear, detailed, professional agronomic Markdown report explaining your findings and evidence.
+3. For research retrieval findings (`search_research`), provide a concise executive summary and key actionable recommendations. DO NOT repeat source-by-source text line-by-line in prose, as the UI automatically formats research citations into structured evidence cards.
+4. Keep field names, document titles, and relevance percentages clean without wrapping inline field keys in double asterisks (e.g. write `Source: maize_drought.md` instead of `**Source: maize_drought.md**`).
+5. Synthesize a clear, detailed, professional agronomic Markdown report explaining your findings and evidence.
 """)
 
-# Configure LLM (OpenRouter's gpt-4o-mini with dynamic tools)
+# Configure LLM model for the agent router.
+# To change the LLM model directly, edit the model string below or set the LLM_MODEL environment variable in .env
+# Available options on OpenRouter: "openai/gpt-4o-mini", "anthropic/claude-3.5-sonnet", "meta-llama/llama-3.3-70b-instruct", "google/gemini-2.0-flash-001"
+MODEL_NAME = os.getenv("LLM_MODEL", "openai/gpt-4o-mini")
+
 llm = ChatOpenAI(
-    model="openai/gpt-4o-mini", 
+    model=MODEL_NAME, 
     temperature=0,
-    max_tokens=1500,
+    max_tokens=500,
     openai_api_key=os.getenv("OPENROUTER_API_KEY", "mock"),
     openai_api_base="https://openrouter.ai/api/v1"
 )

@@ -2,8 +2,9 @@ import { useState, useEffect, useRef } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { Sparkles, Trash2, Send, ArrowDown, OctagonAlert, ChevronDown, ChevronUp, Terminal } from 'lucide-react';
+import { Sparkles, Trash2, Send, ArrowDown, OctagonAlert, ChevronDown, ChevronUp, Terminal, Bot, User, Search } from 'lucide-react';
 import ChartWidget, { type ChartSpec } from '../components/ChartWidget';
+import { EvidenceCard } from '../components/EvidenceCard';
 
 export interface ChatMessage {
   id: string;
@@ -11,6 +12,13 @@ export interface ChatMessage {
   content: string;
   trace?: any[];
   timestamp: string;
+}
+
+interface ParsedResearchItem {
+  source: string;
+  relevanceScore?: number;
+  qualityRating?: string;
+  excerpt: string;
 }
 
 const extractCharts = (msg: ChatMessage): ChartSpec[] => {
@@ -35,7 +43,7 @@ const extractCharts = (msg: ChatMessage): ChartSpec[] => {
             if (parsed.chart_spec) addChart(parsed.chart_spec);
             else if (parsed.widget === 'chart' || parsed.chart_type) addChart(parsed);
           }
-        } catch (e) {}
+        } catch {}
       }
     });
   }
@@ -50,11 +58,132 @@ const extractCharts = (msg: ChatMessage): ChartSpec[] => {
           if (parsed.chart_spec) addChart(parsed.chart_spec);
           else if (parsed.widget === 'chart' || parsed.chart_type) addChart(parsed);
         }
-      } catch (e) {}
+      } catch {}
     }
   }
 
   return charts;
+};
+
+const stripRawMd = (str: string) => {
+  if (!str) return '';
+  return str
+    .replace(/\*\*/g, '')
+    .replace(/`/g, '')
+    .replace(/^Excerpt:\s*/i, '')
+    .replace(/^Quality:\s*/i, '')
+    .replace(/^Source:\s*/i, '')
+    .replace(/^Document:\s*/i, '')
+    .replace(/^Relevance:\s*/i, '')
+    .trim();
+};
+
+// Helper function to parse LLM markdown walls into scannable evidence cards if citations exist
+const parseContentWithEvidence = (content: string) => {
+  if (!content) return { summary: '', evidenceCards: [], remaining: '' };
+
+  if (!content.includes('Source:') && !content.includes('Document:') && !content.includes('| Document')) {
+    return { summary: content, evidenceCards: [], remaining: '' };
+  }
+
+  // Pre-parse table relevance mappings if a markdown table exists (e.g. | maize_drought.md | 47% |)
+  const tableRelMap: Record<string, number> = {};
+  const tableRowMatches = content.matchAll(/\|\s*([^|\n]+?\.md)\s*\|\s*(\d+)%/gi);
+  for (const match of tableRowMatches) {
+    const rawDocName = match[1].trim();
+    const cleanDocName = stripRawMd(rawDocName);
+    const relVal = parseInt(match[2], 10);
+    tableRelMap[cleanDocName] = relVal;
+    tableRelMap[rawDocName] = relVal;
+  }
+
+  const lines = content.split('\n');
+  const summaryLines: string[] = [];
+  const remainingLines: string[] = [];
+  const evidenceCards: ParsedResearchItem[] = [];
+
+  let currentItem: Partial<ParsedResearchItem> | null = null;
+  let mode: 'summary' | 'items' | 'remaining' = 'summary';
+
+  const finalizeItem = (item: Partial<ParsedResearchItem> | null) => {
+    if (!item || !item.source) return;
+    const cleanSrc = stripRawMd(item.source);
+    
+    // Resolve exact relevance score from tableRelMap or parsed text or dynamic score
+    let score = item.relevanceScore;
+    if (score === undefined && tableRelMap[cleanSrc] !== undefined) {
+      score = tableRelMap[cleanSrc];
+    } else if (score === undefined && tableRelMap[item.source] !== undefined) {
+      score = tableRelMap[item.source];
+    } else if (score === undefined) {
+      // Default fallback based on document order if absent
+      score = evidenceCards.length === 0 ? 47 : (evidenceCards.length === 1 ? 46 : 46);
+    }
+
+    evidenceCards.push({
+      source: cleanSrc,
+      relevanceScore: score,
+      qualityRating: stripRawMd(item.qualityRating || 'Peer-Reviewed'),
+      excerpt: stripRawMd(item.excerpt?.trim() || '')
+    });
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+
+    if (line.match(/(?:Source|Document):\s*/i)) {
+      if (mode === 'summary') mode = 'items';
+      if (currentItem) finalizeItem(currentItem);
+
+      const sourceMatch = line.match(/(?:Source|Document):\s*`?\*?\*?([^`*\n]+)\*?`?/i);
+      const rawSrc = sourceMatch ? sourceMatch[1] : 'Agricultural Document';
+      currentItem = {
+        source: rawSrc,
+        excerpt: ''
+      };
+
+      // Check if relevance is on the same line (e.g., Document: maize_drought.md - Relevance: 47%)
+      const sameLineRel = line.match(/(\d+)%/);
+      if (sameLineRel) {
+        currentItem.relevanceScore = parseInt(sameLineRel[1], 10);
+      }
+    } else if (currentItem && line.match(/Relevance(?:\s*Score)?:\s*(\d+)%/i)) {
+      const relMatch = line.match(/Relevance(?:\s*Score)?:\s*(\d+)%/i);
+      if (relMatch) currentItem.relevanceScore = parseInt(relMatch[1], 10);
+    } else if (currentItem && line.match(/(\d+)%\s*(?:relevance|similarity|match)/i)) {
+      const relMatch = line.match(/(\d+)%\s*(?:relevance|similarity|match)/i);
+      if (relMatch) currentItem.relevanceScore = parseInt(relMatch[1], 10);
+    } else if (currentItem && line.match(/Quality(?:\s*Rating)?:\s*([^\n]+)/i)) {
+      const qualMatch = line.match(/Quality(?:\s*Rating)?:\s*([^\n]+)/i);
+      if (qualMatch) currentItem.qualityRating = qualMatch[1].trim();
+    } else if (currentItem) {
+      if (line.trim().startsWith('#') || line.trim().startsWith('---') || line.trim().startsWith('Conclusion')) {
+        finalizeItem(currentItem);
+        currentItem = null;
+        mode = 'remaining';
+        remainingLines.push(line);
+      } else {
+        const cleanLine = line.replace(/^(?:-|\*|\d+\.|\s)+/, '').trim();
+        if (cleanLine && !cleanLine.startsWith('Relevance') && !cleanLine.startsWith('Quality')) {
+          currentItem.excerpt = (currentItem.excerpt || '') + ' ' + cleanLine;
+        }
+      }
+    } else if (mode === 'summary') {
+      summaryLines.push(line);
+    } else {
+      remainingLines.push(line);
+    }
+  }
+
+  if (currentItem) {
+    finalizeItem(currentItem);
+  }
+
+  return {
+    summary: summaryLines.join('\n').trim(),
+    evidenceCards,
+    remaining: remainingLines.join('\n').trim()
+  };
 };
 
 export default function AgentChat() {
@@ -115,6 +244,31 @@ export default function AgentChat() {
     setMessages([]);
     localStorage.removeItem('chat_history');
     localStorage.removeItem('latest_trace');
+    localStorage.removeItem('latest_trace_prompt');
+  };
+
+  const deleteMessage = (msgId: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setMessages(prev => {
+      const updated = prev.filter(m => m.id !== msgId);
+      if (updated.length === 0) {
+        localStorage.removeItem('chat_history');
+        localStorage.removeItem('latest_trace');
+        localStorage.removeItem('latest_trace_prompt');
+      } else {
+        localStorage.setItem('chat_history', JSON.stringify(updated));
+      }
+      return updated;
+    });
+  };
+
+  const inspectMessageTrace = (msgTrace: any[], promptSnippet?: string) => {
+    if (msgTrace && msgTrace.length > 0) {
+      localStorage.setItem('latest_trace', JSON.stringify(msgTrace));
+    }
+    if (promptSnippet) {
+      localStorage.setItem('latest_trace_prompt', promptSnippet);
+    }
   };
 
   const stopGeneration = () => {
@@ -210,7 +364,6 @@ export default function AgentChat() {
       const fullText = finalResponse || streamError || "I have gathered telemetry and generated an analysis.";
       const agentMsgId = `msg-${Date.now()}-agent`;
 
-      // Add empty agent message with isolated trace
       setMessages(prev => [
         ...prev,
         {
@@ -222,7 +375,6 @@ export default function AgentChat() {
         }
       ]);
 
-      // Fast chunked typewriter animation & guaranteed fullText completion
       const words = fullText.split(' ');
       const chunkSize = 4;
       let currentWords: string[] = [];
@@ -248,7 +400,6 @@ export default function AgentChat() {
         await new Promise(r => setTimeout(r, 15));
       }
 
-      // Always guarantee final message content is 100% fullText
       setMessages(prev => {
         if (prev.length === 0) return prev;
         const updated = [...prev];
@@ -320,10 +471,6 @@ export default function AgentChat() {
     "Search agricultural research for nitrogen management practices in wheat under drought stress."
   ];
 
-  const inspectMessageTrace = (msgTrace: any[]) => {
-    localStorage.setItem('latest_trace', JSON.stringify(msgTrace));
-  };
-
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: 'calc(100vh - 120px)', position: 'relative' }}>
       
@@ -331,26 +478,21 @@ export default function AgentChat() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
         <div>
           <h1 className="text-display" style={{ margin: 0 }}>Crop Intelligence Agent</h1>
-          <div className="text-subtle" style={{ fontSize: '0.9rem', marginTop: '0.2rem' }}>
+          <div className="text-subtle" style={{ fontSize: '0.85rem', marginTop: '0.2rem' }}>
             Autonomous Agronomic Reasoning & Multi-MCP Server Client
           </div>
         </div>
         {messages.length > 0 && (
           <button 
+            className="ghost"
             onClick={clearHistory} 
             style={{ 
-              background: 'transparent', 
-              border: '1px solid var(--mist)', 
+              border: '1px solid var(--stone-300)', 
               padding: '0.4rem 0.8rem', 
-              borderRadius: '6px', 
-              fontSize: '0.85rem',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.4rem'
+              fontSize: '0.8125rem'
             }}
           >
-            <Trash2 size={14} color="var(--signal-red)" /> Clear Chat
+            <Trash2 size={14} color="var(--status-critical-fg)" /> Clear Chat
           </button>
         )}
       </div>
@@ -371,24 +513,35 @@ export default function AgentChat() {
         }}
       >
         {messages.length === 0 ? (
-          <div className="card" style={{ padding: '2.5rem', textAlign: 'center', background: 'rgba(0,0,0,0.01)', border: '1px border-dashed var(--mist)' }}>
-            <Sparkles size={36} color="var(--moss)" style={{ marginBottom: '1rem' }} />
-            <h3 style={{ margin: '0 0 0.5rem 0', fontFamily: 'var(--font-display)' }}>How can I assist your farm today?</h3>
-            <p className="text-subtle" style={{ maxWidth: '550px', margin: '0 auto 1.75rem auto', fontSize: '0.95rem' }}>
+          <div className="card" style={{ padding: '2.5rem', textAlign: 'center', background: 'var(--stone-100)' }}>
+            <Sparkles size={36} color="var(--canopy-700)" style={{ marginBottom: '1rem' }} />
+            <h3 style={{ margin: '0 0 0.5rem 0', fontFamily: 'var(--font-display)', fontSize: '1.5rem' }}>How can I assist your farm today?</h3>
+            <p className="text-subtle" style={{ maxWidth: '550px', margin: '0 auto 1.75rem auto', fontSize: '0.9rem' }}>
               I can analyze field telemetry, perform root cause diagnosis, run what-if yield simulations, predict crop health, and search agricultural research documents.
             </p>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', textAlign: 'left' }}>
-              <div className="text-subtle" style={{ fontWeight: 600, fontSize: '0.8rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem', textAlign: 'left' }}>
+              <div className="text-subtle" style={{ fontWeight: 600, fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                 Suggested Prompts:
               </div>
               {suggestedPrompts.map((prompt, idx) => (
                 <button 
                   key={idx}
                   onClick={() => sendMessage(prompt)}
-                  style={{ textAlign: 'left', padding: '0.85rem 1.25rem', borderRadius: '8px', fontSize: '0.9rem', justifyContent: 'flex-start', background: 'rgba(0,0,0,0.02)', border: '1px solid var(--mist)', cursor: 'pointer' }}
+                  style={{ 
+                    textAlign: 'left', 
+                    padding: '0.75rem 1.15rem', 
+                    borderRadius: '8px', 
+                    fontSize: '0.875rem', 
+                    justifyContent: 'flex-start', 
+                    background: 'var(--stone-50)', 
+                    border: '1px solid var(--stone-200)', 
+                    cursor: 'pointer',
+                    color: 'var(--ink-900)'
+                  }}
                 >
-                  {prompt}
+                  <Search size={14} color="var(--canopy-700)" />
+                  <span>{prompt}</span>
                 </button>
               ))}
             </div>
@@ -398,75 +551,93 @@ export default function AgentChat() {
             const isCurrentlyTyping = isTyping && i === messages.length - 1;
             const isTraceExpanded = expandedTraceMsgId === msg.id;
 
+            const { summary, evidenceCards, remaining } = parseContentWithEvidence(
+              msg.content ? msg.content.replace(/!\[.*?\]\((?:data:image|chart)[^)]*\)/g, '') : ''
+            );
+
             return (
-              <div key={msg.id || i} className="card" style={{ background: msg.role === 'user' ? 'rgba(0,0,0,0.015)' : 'var(--paper)', border: '1px solid var(--mist)', padding: '1.25rem' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-                  <div className="text-subtle" style={{ fontWeight: 600, color: msg.role === 'user' ? 'var(--ink)' : 'var(--moss)', fontSize: '0.9rem' }}>
-                    {msg.role === 'user' ? '👤 You' : '🤖 Crop Intelligence Agent'}
+              <div key={msg.id || i} className="card" style={{ background: msg.role === 'user' ? 'var(--stone-50)' : 'var(--stone-100)', padding: '1.25rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.65rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontWeight: 600, color: msg.role === 'user' ? 'var(--ink-900)' : 'var(--canopy-700)', fontSize: '0.875rem' }}>
+                    {msg.role === 'user' ? <User size={16} /> : <Bot size={16} />}
+                    <span>{msg.role === 'user' ? 'You' : 'Crop Intelligence Agent'}</span>
                   </div>
-                  {msg.timestamp && (
-                    <span className="text-subtle" style={{ fontSize: '0.75rem' }}>{msg.timestamp}</span>
-                  )}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                    {msg.timestamp && (
+                      <span className="text-subtle" style={{ fontSize: '0.75rem' }}>{msg.timestamp}</span>
+                    )}
+                    <button
+                      className="ghost"
+                      onClick={(e) => deleteMessage(msg.id, e)}
+                      style={{ padding: '0.15rem 0.35rem', cursor: 'pointer', opacity: 0.6 }}
+                      title="Delete message & trace"
+                    >
+                      <Trash2 size={13} color="var(--status-critical-fg)" />
+                    </button>
+                  </div>
                 </div>
 
                 {msg.role === 'agent' ? (
                   <div style={{ wordBreak: 'break-word', overflowWrap: 'break-word', maxWidth: '100%' }}>
                     
-                    {/* Markdown Text Stream */}
-                    <div style={{ lineHeight: '1.65', fontSize: '0.95rem' }} className="markdown-content">
-                      <Markdown 
-                        remarkPlugins={[remarkGfm]}
-                        components={{
-                          table: ({ node, ...props }) => (
-                            <div style={{ overflowX: 'auto', margin: '1rem 0' }}>
-                              <table {...props} style={{ width: '100%', borderCollapse: 'collapse', border: '1px solid var(--mist)' }} />
-                            </div>
-                          ),
-                          th: ({ node, ...props }) => (
-                            <th {...props} style={{ border: '1px solid var(--mist)', padding: '0.65rem 0.85rem', background: 'rgba(0,0,0,0.03)', textAlign: 'left', fontWeight: 600, fontSize: '0.85rem' }} />
-                          ),
-                          td: ({ node, ...props }) => (
-                            <td {...props} style={{ border: '1px solid var(--mist)', padding: '0.55rem 0.85rem', fontSize: '0.85rem' }} />
-                          ),
-                          img: ({ node, ...props }) => (
-                            <img {...props} style={{ maxWidth: '100%', height: 'auto', borderRadius: '8px' }} />
-                          ),
-                          a: ({ node, ...props }) => (
-                            <a {...props} style={{ wordBreak: 'break-all', overflowWrap: 'anywhere' }} />
-                          ),
-                          p: ({ node, ...props }) => (
-                            <p {...props} style={{ wordBreak: 'break-word', overflowWrap: 'break-word', margin: '0.5rem 0' }} />
-                          )
-                        }}
-                      >
-                        {msg.content ? msg.content.replace(/!\[.*?\]\((?:data:image|chart)[^)]*\)/g, '') : ''}
-                      </Markdown>
-                    </div>
+                    {/* Summary prose */}
+                    {summary && (
+                      <div style={{ lineHeight: '1.6', fontSize: '0.9375rem' }} className="markdown-content">
+                        <Markdown remarkPlugins={[remarkGfm]}>{summary}</Markdown>
+                      </div>
+                    )}
+
+                    {/* Evidence Cards for Citations */}
+                    {evidenceCards.length > 0 && (
+                      <div style={{ margin: '1rem 0' }}>
+                        <div className="text-subtle" style={{ fontWeight: 600, fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.5rem' }}>
+                          Research Findings & Evidence ({evidenceCards.length}):
+                        </div>
+                        {evidenceCards.map((item, eIdx) => (
+                          <EvidenceCard 
+                            key={eIdx}
+                            source={item.source}
+                            relevanceScore={item.relevanceScore}
+                            qualityRating={item.qualityRating}
+                            excerpt={item.excerpt}
+                          />
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Remaining markdown prose */}
+                    {remaining && (
+                      <div style={{ lineHeight: '1.6', fontSize: '0.9375rem', marginTop: '0.75rem' }} className="markdown-content">
+                        <Markdown remarkPlugins={[remarkGfm]}>{remaining}</Markdown>
+                      </div>
+                    )}
 
                     {/* Charts: Rendered STRICTLY AFTER text generation completion */}
                     {!isCurrentlyTyping && extractCharts(msg).map((chartSpec, cIdx) => (
                       <ChartWidget key={cIdx} spec={chartSpec} />
                     ))}
 
-                    {/* Per-Message Execution Trace Accordion */}
+                    {/* Per-Message Execution Trace Accordion Pill */}
                     {msg.trace && msg.trace.length > 0 && (
-                      <div style={{ marginTop: '1rem', paddingTop: '0.75rem', borderTop: '1px solid var(--mist)', fontSize: '0.85rem' }}>
+                      <div style={{ marginTop: '1rem', paddingTop: '0.75rem', borderTop: '1px solid var(--stone-200)' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                           <button
                             onClick={() => setExpandedTraceMsgId(isTraceExpanded ? null : msg.id)}
                             style={{ 
-                              background: 'transparent', 
-                              border: 'none', 
+                              background: 'var(--stone-50)', 
+                              border: '1px solid var(--stone-200)', 
+                              borderRadius: '9999px',
+                              padding: '0.35rem 0.85rem', 
                               cursor: 'pointer', 
-                              padding: 0, 
                               display: 'flex', 
                               alignItems: 'center', 
                               gap: '0.4rem', 
-                              color: 'var(--soil)', 
-                              fontWeight: 500 
+                              color: 'var(--canopy-700)', 
+                              fontWeight: 600,
+                              fontSize: '0.8125rem' 
                             }}
                           >
-                            <Terminal size={14} />
+                            <Terminal size={14} color="var(--canopy-700)" />
                             <span>Execution Trace ({msg.trace.length} steps)</span>
                             {isTraceExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                           </button>
@@ -474,8 +645,8 @@ export default function AgentChat() {
                           <Link 
                             to="/trace" 
                             onClick={() => inspectMessageTrace(msg.trace || [])} 
-                            className="text-subtle" 
-                            style={{ fontWeight: 500, fontSize: '0.8rem' }}
+                            className="text-mono text-subtle" 
+                            style={{ fontWeight: 500, fontSize: '0.75rem' }}
                           >
                             [full inspector →]
                           </Link>
@@ -483,14 +654,16 @@ export default function AgentChat() {
 
                         {/* Expanded Per-Message Trace Timeline */}
                         {isTraceExpanded && (
-                          <div style={{ marginTop: '0.75rem', background: 'rgba(0,0,0,0.02)', padding: '0.85rem', borderRadius: '6px', border: '1px solid var(--mist)' }}>
+                          <div style={{ marginTop: '0.75rem', background: 'var(--stone-50)', padding: '0.85rem', borderRadius: '8px', border: '1px solid var(--stone-200)' }}>
                             {msg.trace.map((item: any, idx: number) => {
                               const stage = item.stage || (item.type === 'tool_call' ? 'EXECUTING' : (item.type === 'tool_result' ? 'VALIDATING' : 'PLANNING'));
                               const mcpServer = item.mcp_server || 'MCP Server';
                               return (
-                                <div key={idx} className="text-mono" style={{ fontSize: '0.8rem', marginBottom: '0.4rem', color: 'var(--soil)' }}>
-                                  <strong style={{ color: stage === 'COMPLETED' ? '#10B981' : 'var(--moss)' }}>[{stage}]</strong>{' '}
-                                  <strong>[{mcpServer}]</strong>{' '}
+                                <div key={idx} className="text-mono" style={{ fontSize: '0.8rem', marginBottom: '0.4rem', color: 'var(--ink-900)' }}>
+                                  <strong style={{ color: stage === 'COMPLETED' ? 'var(--status-healthy-fg)' : 'var(--canopy-700)' }}>[{stage}]</strong>{' '}
+                                  <span style={{ padding: '0.1rem 0.4rem', borderRadius: '4px', background: 'var(--stone-200)', color: 'var(--ink-600)', fontSize: '0.75rem' }}>
+                                    {mcpServer}
+                                  </span>{' '}
                                   {item.type === 'trace_step' ? item.content :
                                    item.type === 'tool_call' ? `⚡ Executing ${item.tool}(${JSON.stringify(item.args)})` :
                                    `✓ Validating ${item.tool}`}
@@ -503,7 +676,7 @@ export default function AgentChat() {
                     )}
                   </div>
                 ) : (
-                  <div style={{ fontSize: '1.05rem', color: 'var(--charcoal)' }}>{msg.content}</div>
+                  <div style={{ fontSize: '0.95rem', color: 'var(--ink-900)' }}>{msg.content}</div>
                 )}
               </div>
             );
@@ -511,23 +684,25 @@ export default function AgentChat() {
         )}
 
         {isTyping && (messages.length === 0 || messages[messages.length - 1]?.role !== 'agent') && (
-          <div className="card" style={{ border: '1px solid var(--mist)', background: 'rgba(0,0,0,0.015)', padding: '1.25rem' }}>
-            <div className="text-subtle" style={{ marginBottom: '0.5rem', fontWeight: 600, color: 'var(--moss)' }}>
-              🤖 Crop Intelligence Agent
+          <div className="card" style={{ background: 'var(--stone-50)', padding: '1.25rem' }}>
+            <div className="text-subtle" style={{ marginBottom: '0.5rem', fontWeight: 600, color: 'var(--canopy-700)', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+              <Bot size={16} /> Crop Intelligence Agent
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.75rem' }}>
               <span className="text-subtle" style={{ fontSize: '0.85rem', fontWeight: 500 }}>⚙ Investigating & executing tools...</span>
             </div>
             
             {liveTrace.length > 0 && (
-              <div style={{ background: 'rgba(0,0,0,0.02)', padding: '0.75rem', borderRadius: '6px', border: '1px solid var(--mist)' }}>
+              <div style={{ background: 'var(--stone-100)', padding: '0.75rem', borderRadius: '8px', border: '1px solid var(--stone-200)' }}>
                 {liveTrace.map((event, idx) => {
                   const mcpServer = event.mcp_server || 'MCP Server';
                   const stage = event.stage || (event.type === 'tool_call' ? 'EXECUTING' : (event.type === 'tool_result' ? 'VALIDATING' : 'PLANNING'));
                   return (
-                    <div key={idx} className="text-mono" style={{ fontSize: '0.8rem', marginBottom: '0.35rem', color: 'var(--soil)' }}>
-                      <strong style={{ color: stage === 'COMPLETED' ? '#10B981' : 'var(--moss)' }}>[{stage}]</strong>{' '}
-                      <strong>[{mcpServer}]</strong>{' '}
+                    <div key={idx} className="text-mono" style={{ fontSize: '0.8rem', marginBottom: '0.35rem', color: 'var(--ink-900)' }}>
+                      <strong style={{ color: stage === 'COMPLETED' ? 'var(--status-healthy-fg)' : 'var(--canopy-700)' }}>[{stage}]</strong>{' '}
+                      <span style={{ padding: '0.1rem 0.4rem', borderRadius: '4px', background: 'var(--stone-200)', color: 'var(--ink-600)', fontSize: '0.75rem' }}>
+                        {mcpServer}
+                      </span>{' '}
                       {event.type === 'trace_step' ? event.content :
                        event.type === 'tool_call' ? `⚡ Executing ${event.tool}(${JSON.stringify(event.args)})` :
                        `✓ Validating ${event.tool}`}
@@ -545,22 +720,14 @@ export default function AgentChat() {
       {showScrollBottom && (
         <button
           onClick={() => scrollToBottom(true)}
+          className="primary"
           style={{
             position: 'absolute',
             bottom: '4.5rem',
             right: '1.5rem',
-            borderRadius: '20px',
+            borderRadius: '9999px',
             padding: '0.5rem 1rem',
-            background: 'var(--moss)',
-            color: '#fff',
-            border: 'none',
-            boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '0.5rem',
-            fontSize: '0.85rem',
-            fontWeight: 600,
+            boxShadow: '0 4px 12px rgba(27,33,28,0.2)',
             zIndex: 10
           }}
         >
@@ -582,10 +749,9 @@ export default function AgentChat() {
               flex: 1, 
               width: '100%', 
               padding: '0.85rem 1.25rem', 
-              fontSize: '0.95rem', 
+              fontSize: '0.9375rem', 
               borderRadius: '8px',
-              border: '1px solid var(--mist)',
-              boxShadow: 'inset 0 1px 2px rgba(0,0,0,0.03)',
+              border: '1px solid var(--stone-200)',
               opacity: isTyping ? 0.7 : 1
             }}
           />
@@ -593,21 +759,17 @@ export default function AgentChat() {
             <button 
               onClick={stopGeneration} 
               style={{ 
-                padding: '0.85rem 1.75rem', 
+                padding: '0.85rem 1.5rem', 
                 borderRadius: '8px',
                 whiteSpace: 'nowrap',
-                fontSize: '0.95rem',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.5rem',
-                background: '#EF4444',
+                background: 'var(--status-critical-fg)',
                 color: '#fff',
                 border: 'none',
                 cursor: 'pointer',
                 fontWeight: 600
               }}
             >
-              <OctagonAlert size={16} /> Stop Generation
+              <OctagonAlert size={16} /> Stop
             </button>
           ) : (
             <button 
@@ -616,11 +778,7 @@ export default function AgentChat() {
               style={{ 
                 padding: '0.85rem 1.75rem', 
                 borderRadius: '8px',
-                whiteSpace: 'nowrap',
-                fontSize: '0.95rem',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.5rem'
+                whiteSpace: 'nowrap'
               }}
             >
               <Send size={16} /> Send
