@@ -1,10 +1,19 @@
 import { useState, useEffect, useRef } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import Markdown from 'react-markdown';
-import { Sparkles, Trash2, Send, ArrowDown, OctagonAlert } from 'lucide-react';
+import remarkGfm from 'remark-gfm';
+import { Sparkles, Trash2, Send, ArrowDown, OctagonAlert, ChevronDown, ChevronUp, Terminal } from 'lucide-react';
 import ChartWidget, { type ChartSpec } from '../components/ChartWidget';
 
-const extractCharts = (msg: any): ChartSpec[] => {
+export interface ChatMessage {
+  id: string;
+  role: 'user' | 'agent';
+  content: string;
+  trace?: any[];
+  timestamp: string;
+}
+
+const extractCharts = (msg: ChatMessage): ChartSpec[] => {
   const charts: ChartSpec[] = [];
   const seenKeys = new Set<string>();
 
@@ -51,23 +60,30 @@ const extractCharts = (msg: any): ChartSpec[] => {
 export default function AgentChat() {
   const [searchParams] = useSearchParams();
   const initialQuery = searchParams.get('q') || '';
-  
+
   const [query, setQuery] = useState('');
-  const [messages, setMessages] = useState<any[]>(() => {
+  const [messages, setMessages] = useState<ChatMessage[]>(() => {
     try {
       const saved = localStorage.getItem('chat_history');
-      return saved ? JSON.parse(saved) : [];
-    } catch (e) {
-      return [];
-    }
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch (e) {}
+    return [];
   });
   const [isTyping, setIsTyping] = useState(false);
   const [liveTrace, setLiveTrace] = useState<any[]>([]);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
+  const [expandedTraceMsgId, setExpandedTraceMsgId] = useState<string | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const chatContainerRef = useRef<HTMLDivElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    localStorage.setItem('chat_history', JSON.stringify(messages));
+  }, [messages]);
 
   const scrollToBottom = (smooth = true) => {
     messagesEndRef.current?.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto' });
@@ -87,10 +103,6 @@ export default function AgentChat() {
     const isUp = scrollHeight - scrollTop - clientHeight > 120;
     setShowScrollBottom(isUp);
   };
-
-  useEffect(() => {
-    localStorage.setItem('chat_history', JSON.stringify(messages));
-  }, [messages]);
 
   useEffect(() => {
     if (initialQuery) {
@@ -115,8 +127,14 @@ export default function AgentChat() {
 
   const sendMessage = async (text: string) => {
     if (!text.trim()) return;
-    
-    const userMsg = { role: 'user', content: text };
+
+    const userMsg: ChatMessage = {
+      id: `msg-${Date.now()}-user`,
+      role: 'user',
+      content: text,
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    };
+
     setMessages(prev => [...prev, userMsg]);
     setQuery('');
     setIsTyping(true);
@@ -133,7 +151,9 @@ export default function AgentChat() {
         signal: controller.signal
       });
 
-      if (!res.body) throw new Error("No response body");
+      if (!res.ok || !res.body) {
+        throw new Error(`HTTP error! status: ${res.status}`);
+      }
 
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
@@ -145,11 +165,11 @@ export default function AgentChat() {
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
-        
+
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split('\n');
         buffer = lines.pop() || '';
-        
+
         for (const line of lines) {
           if (!line.trim()) continue;
           try {
@@ -168,7 +188,6 @@ export default function AgentChat() {
         }
       }
 
-      // Flush remaining buffer item if present when stream finishes
       if (buffer.trim()) {
         try {
           const event = JSON.parse(buffer);
@@ -189,14 +208,17 @@ export default function AgentChat() {
       }
 
       const fullText = finalResponse || streamError || "I have gathered telemetry and generated an analysis.";
-      
-      // Add empty agent message first
+      const agentMsgId = `msg-${Date.now()}-agent`;
+
+      // Add empty agent message with isolated trace
       setMessages(prev => [
         ...prev,
         {
+          id: agentMsgId,
           role: 'agent',
           content: '',
-          trace: collectedTrace
+          trace: collectedTrace,
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
         }
       ]);
 
@@ -209,16 +231,19 @@ export default function AgentChat() {
         const chunk = words.slice(i, i + chunkSize).join(' ');
         currentWords.push(chunk);
         const snapshot = currentWords.join(' ');
-        
+
         setMessages(prev => {
           if (prev.length === 0) return prev;
           const updated = [...prev];
-          updated[updated.length - 1] = {
-            ...updated[updated.length - 1],
-            content: snapshot
-          };
+          if (updated[updated.length - 1].id === agentMsgId) {
+            updated[updated.length - 1] = {
+              ...updated[updated.length - 1],
+              content: snapshot
+            };
+          }
           return updated;
         });
+
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
         await new Promise(r => setTimeout(r, 15));
       }
@@ -227,12 +252,15 @@ export default function AgentChat() {
       setMessages(prev => {
         if (prev.length === 0) return prev;
         const updated = [...prev];
-        updated[updated.length - 1] = {
-          ...updated[updated.length - 1],
-          content: fullText
-        };
+        if (updated[updated.length - 1].id === agentMsgId) {
+          updated[updated.length - 1] = {
+            ...updated[updated.length - 1],
+            content: fullText
+          };
+        }
         return updated;
       });
+
     } catch (err: any) {
       if (err.name === 'AbortError') {
         setMessages(prev => {
@@ -247,9 +275,11 @@ export default function AgentChat() {
           return [
             ...prev,
             {
+              id: `msg-${Date.now()}-stop`,
               role: 'agent',
               content: "⏹ **Execution stopped by user.**",
-              trace: liveTrace
+              trace: liveTrace,
+              timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
             }
           ];
         });
@@ -267,9 +297,11 @@ export default function AgentChat() {
           return [
             ...prev,
             {
+              id: `msg-${Date.now()}-err`,
               role: 'agent',
               content: "Sorry, an error occurred while executing the tools. Please check the backend connection.",
-              trace: []
+              trace: [],
+              timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
             }
           ];
         });
@@ -288,8 +320,14 @@ export default function AgentChat() {
     "Search agricultural research for nitrogen management practices in wheat under drought stress."
   ];
 
+  const inspectMessageTrace = (msgTrace: any[]) => {
+    localStorage.setItem('latest_trace', JSON.stringify(msgTrace));
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: 'calc(100vh - 120px)', position: 'relative' }}>
+      
+      {/* Header Bar */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
         <div>
           <h1 className="text-display" style={{ margin: 0 }}>Crop Intelligence Agent</h1>
@@ -298,8 +336,21 @@ export default function AgentChat() {
           </div>
         </div>
         {messages.length > 0 && (
-          <button onClick={clearHistory} style={{ background: 'transparent', border: '1px solid var(--mist)', padding: '0.4rem 0.8rem', borderRadius: '6px', fontSize: '0.85rem' }}>
-            <Trash2 size={14} style={{ marginRight: '0.4rem' }} /> Clear Chat
+          <button 
+            onClick={clearHistory} 
+            style={{ 
+              background: 'transparent', 
+              border: '1px solid var(--mist)', 
+              padding: '0.4rem 0.8rem', 
+              borderRadius: '6px', 
+              fontSize: '0.85rem',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.4rem'
+            }}
+          >
+            <Trash2 size={14} color="var(--signal-red)" /> Clear Chat
           </button>
         )}
       </div>
@@ -335,7 +386,7 @@ export default function AgentChat() {
                 <button 
                   key={idx}
                   onClick={() => sendMessage(prompt)}
-                  style={{ textAlign: 'left', padding: '0.85rem 1.25rem', borderRadius: '8px', fontSize: '0.9rem', justifyContent: 'flex-start', background: 'rgba(0,0,0,0.02)', border: '1px solid var(--mist)' }}
+                  style={{ textAlign: 'left', padding: '0.85rem 1.25rem', borderRadius: '8px', fontSize: '0.9rem', justifyContent: 'flex-start', background: 'rgba(0,0,0,0.02)', border: '1px solid var(--mist)', cursor: 'pointer' }}
                 >
                   {prompt}
                 </button>
@@ -343,45 +394,120 @@ export default function AgentChat() {
             </div>
           </div>
         ) : (
-          messages.map((msg, i) => (
-            <div key={i} className="card" style={{ background: msg.role === 'user' ? 'rgba(0,0,0,0.015)' : 'var(--paper)', border: '1px solid var(--mist)', padding: '1.25rem' }}>
-              <div className="text-subtle" style={{ marginBottom: '0.5rem', fontWeight: 600, color: msg.role === 'user' ? 'var(--ink)' : 'var(--moss)', fontSize: '0.9rem' }}>
-                {msg.role === 'user' ? '👤 You' : '🤖 Crop Intelligence Agent'}
-              </div>
-              
-              {msg.role === 'agent' ? (
-                <div style={{ wordBreak: 'break-word', overflowWrap: 'break-word', maxWidth: '100%' }}>
-                  <div style={{ lineHeight: '1.65', fontSize: '0.95rem' }} className="markdown-content">
-                    <Markdown components={{
-                      img: ({ node, ...props }) => (
-                        <img {...props} style={{ maxWidth: '100%', height: 'auto', borderRadius: '8px' }} />
-                      ),
-                      a: ({ node, ...props }) => (
-                        <a {...props} style={{ wordBreak: 'break-all', overflowWrap: 'anywhere' }} />
-                      ),
-                      p: ({ node, ...props }) => (
-                        <p {...props} style={{ wordBreak: 'break-word', overflowWrap: 'break-word', margin: '0.5rem 0' }} />
-                      )
-                    }}>
-                      {msg.content ? msg.content.replace(/!\[.*?\]\((?:data:image|chart)[^)]*\)/g, '') : ''}
-                    </Markdown>
+          messages.map((msg, i) => {
+            const isCurrentlyTyping = isTyping && i === messages.length - 1;
+            const isTraceExpanded = expandedTraceMsgId === msg.id;
+
+            return (
+              <div key={msg.id || i} className="card" style={{ background: msg.role === 'user' ? 'rgba(0,0,0,0.015)' : 'var(--paper)', border: '1px solid var(--mist)', padding: '1.25rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                  <div className="text-subtle" style={{ fontWeight: 600, color: msg.role === 'user' ? 'var(--ink)' : 'var(--moss)', fontSize: '0.9rem' }}>
+                    {msg.role === 'user' ? '👤 You' : '🤖 Crop Intelligence Agent'}
                   </div>
-                  {extractCharts(msg).map((chartSpec, cIdx) => (
-                    <ChartWidget key={cIdx} spec={chartSpec} />
-                  ))}
-                  {msg.trace && msg.trace.length > 0 && (
-                    <div style={{ marginTop: '1rem', paddingTop: '0.5rem', borderTop: '1px solid var(--mist)', fontSize: '0.85rem' }}>
-                      <Link to="/trace" className="text-subtle" style={{ fontWeight: 500 }}>
-                        [view full execution trace →]
-                      </Link>
-                    </div>
+                  {msg.timestamp && (
+                    <span className="text-subtle" style={{ fontSize: '0.75rem' }}>{msg.timestamp}</span>
                   )}
                 </div>
-              ) : (
-                <div style={{ fontSize: '1.05rem', color: 'var(--charcoal)' }}>{msg.content}</div>
-              )}
-            </div>
-          ))
+
+                {msg.role === 'agent' ? (
+                  <div style={{ wordBreak: 'break-word', overflowWrap: 'break-word', maxWidth: '100%' }}>
+                    
+                    {/* Markdown Text Stream */}
+                    <div style={{ lineHeight: '1.65', fontSize: '0.95rem' }} className="markdown-content">
+                      <Markdown 
+                        remarkPlugins={[remarkGfm]}
+                        components={{
+                          table: ({ node, ...props }) => (
+                            <div style={{ overflowX: 'auto', margin: '1rem 0' }}>
+                              <table {...props} style={{ width: '100%', borderCollapse: 'collapse', border: '1px solid var(--mist)' }} />
+                            </div>
+                          ),
+                          th: ({ node, ...props }) => (
+                            <th {...props} style={{ border: '1px solid var(--mist)', padding: '0.65rem 0.85rem', background: 'rgba(0,0,0,0.03)', textAlign: 'left', fontWeight: 600, fontSize: '0.85rem' }} />
+                          ),
+                          td: ({ node, ...props }) => (
+                            <td {...props} style={{ border: '1px solid var(--mist)', padding: '0.55rem 0.85rem', fontSize: '0.85rem' }} />
+                          ),
+                          img: ({ node, ...props }) => (
+                            <img {...props} style={{ maxWidth: '100%', height: 'auto', borderRadius: '8px' }} />
+                          ),
+                          a: ({ node, ...props }) => (
+                            <a {...props} style={{ wordBreak: 'break-all', overflowWrap: 'anywhere' }} />
+                          ),
+                          p: ({ node, ...props }) => (
+                            <p {...props} style={{ wordBreak: 'break-word', overflowWrap: 'break-word', margin: '0.5rem 0' }} />
+                          )
+                        }}
+                      >
+                        {msg.content ? msg.content.replace(/!\[.*?\]\((?:data:image|chart)[^)]*\)/g, '') : ''}
+                      </Markdown>
+                    </div>
+
+                    {/* Charts: Rendered STRICTLY AFTER text generation completion */}
+                    {!isCurrentlyTyping && extractCharts(msg).map((chartSpec, cIdx) => (
+                      <ChartWidget key={cIdx} spec={chartSpec} />
+                    ))}
+
+                    {/* Per-Message Execution Trace Accordion */}
+                    {msg.trace && msg.trace.length > 0 && (
+                      <div style={{ marginTop: '1rem', paddingTop: '0.75rem', borderTop: '1px solid var(--mist)', fontSize: '0.85rem' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <button
+                            onClick={() => setExpandedTraceMsgId(isTraceExpanded ? null : msg.id)}
+                            style={{ 
+                              background: 'transparent', 
+                              border: 'none', 
+                              cursor: 'pointer', 
+                              padding: 0, 
+                              display: 'flex', 
+                              alignItems: 'center', 
+                              gap: '0.4rem', 
+                              color: 'var(--soil)', 
+                              fontWeight: 500 
+                            }}
+                          >
+                            <Terminal size={14} />
+                            <span>Execution Trace ({msg.trace.length} steps)</span>
+                            {isTraceExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                          </button>
+
+                          <Link 
+                            to="/trace" 
+                            onClick={() => inspectMessageTrace(msg.trace || [])} 
+                            className="text-subtle" 
+                            style={{ fontWeight: 500, fontSize: '0.8rem' }}
+                          >
+                            [full inspector →]
+                          </Link>
+                        </div>
+
+                        {/* Expanded Per-Message Trace Timeline */}
+                        {isTraceExpanded && (
+                          <div style={{ marginTop: '0.75rem', background: 'rgba(0,0,0,0.02)', padding: '0.85rem', borderRadius: '6px', border: '1px solid var(--mist)' }}>
+                            {msg.trace.map((item: any, idx: number) => {
+                              const stage = item.stage || (item.type === 'tool_call' ? 'EXECUTING' : (item.type === 'tool_result' ? 'VALIDATING' : 'PLANNING'));
+                              const mcpServer = item.mcp_server || 'MCP Server';
+                              return (
+                                <div key={idx} className="text-mono" style={{ fontSize: '0.8rem', marginBottom: '0.4rem', color: 'var(--soil)' }}>
+                                  <strong style={{ color: stage === 'COMPLETED' ? '#10B981' : 'var(--moss)' }}>[{stage}]</strong>{' '}
+                                  <strong>[{mcpServer}]</strong>{' '}
+                                  {item.type === 'trace_step' ? item.content :
+                                   item.type === 'tool_call' ? `⚡ Executing ${item.tool}(${JSON.stringify(item.args)})` :
+                                   `✓ Validating ${item.tool}`}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div style={{ fontSize: '1.05rem', color: 'var(--charcoal)' }}>{msg.content}</div>
+                )}
+              </div>
+            );
+          })
         )}
 
         {isTyping && (messages.length === 0 || messages[messages.length - 1]?.role !== 'agent') && (
@@ -415,7 +541,7 @@ export default function AgentChat() {
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Floating "Scroll to Bottom" Button */}
+      {/* Floating Scroll to Bottom Button */}
       {showScrollBottom && (
         <button
           onClick={() => scrollToBottom(true)}
@@ -442,7 +568,7 @@ export default function AgentChat() {
         </button>
       )}
 
-      {/* Full Width Input Area with Send / Stop Switch */}
+      {/* Input Bar */}
       <div style={{ marginTop: '0.75rem', width: '100%' }}>
         <div style={{ display: 'flex', gap: '0.75rem', width: '100%', alignItems: 'center' }}>
           <input 

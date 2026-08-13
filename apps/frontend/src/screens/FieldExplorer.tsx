@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { TickRow } from '../components/TickRow';
+import { HealthScoreExplanation } from '../components/HealthScoreExplanation';
 import { ArrowLeft, MessageSquare, AlertTriangle, Droplets, Sun, Activity } from 'lucide-react';
 
 export default function FieldExplorer() {
@@ -100,6 +101,9 @@ export default function FieldExplorer() {
           </Link>
         </div>
       </div>
+
+      {/* How Risk & Health Scores Are Calculated Explanation */}
+      <HealthScoreExplanation />
 
       {/* Primary Telemetry Grid */}
       <div className="grid-12" style={{ marginBottom: '2rem' }}>
